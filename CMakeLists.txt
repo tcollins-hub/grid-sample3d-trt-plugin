@@ -1,32 +1,86 @@
-cmake_minimum_required(VERSION 3.10)
+cmake_minimum_required(VERSION 3.18)
+
+if(NOT DEFINED CMAKE_CXX_COMPILER AND DEFINED ENV{CONDA_PREFIX})
+	find_program(CONDA_CXX_COMPILER NAMES x86_64-conda-linux-gnu-c++ x86_64-conda-linux-gnu-g++)
+	if(CONDA_CXX_COMPILER)
+		set(CMAKE_CXX_COMPILER "${CONDA_CXX_COMPILER}" CACHE FILEPATH "Conda-native C++ compiler" FORCE)
+	endif()
+endif()
+
+if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES OR CMAKE_CUDA_ARCHITECTURES STREQUAL "")
+	set(CMAKE_CUDA_ARCHITECTURES 86 CACHE STRING "Default CUDA architecture" FORCE)
+endif()
 
 project(grid_sample_3d_plugin LANGUAGES CXX CUDA)
-set(CMAKE_CXX_STANDARD 17)
 
 include(GNUInstallDirs)
 
+option(BUILD_PLUGIN "Build the TensorRT plugin shared library" ON)
+option(BUILD_UNIT_TESTS "Build CUDA unit tests" ON)
+option(BUILD_INTEGRATION_TESTS "Build TensorRT integration tests" ON)
+option(BUILD_DEPLOYMENT_TESTS "Build deployment tests" ON)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-enable_language(CUDA)
 find_package(CUDAToolkit REQUIRED)
+enable_testing()
 
-find_path(TENSORRT_INCLUDE_DIR NvInfer.h PATHS "${CUDAToolkit_INCLUDE_DIRS}" PATH_SUFFIXES include)
-message(STATUS "Found TensorRT headers at ${TENSORRT_INCLUDE_DIR}")
+if(BUILD_PLUGIN OR BUILD_INTEGRATION_TESTS OR BUILD_DEPLOYMENT_TESTS)
+	if(NOT TENSORRT_INCLUDE_DIR)
+		find_path(TENSORRT_INCLUDE_DIR NvInfer.h)
+	endif()
 
-find_library(
-NVINFER_LIBRARY nvinfer_10 nvinfer PATHS "${CUDAToolkit_LIBRARY_DIR};${CMAKE_BINARY_DIR}" PATH_SUFFIXES lib
-lib64
-)
+	if(NOT TENSORRT_INCLUDE_DIR)
+		message(FATAL_ERROR "TensorRT headers are required for plugin, integration, or deployment builds. Set TENSORRT_INCLUDE_DIR explicitly.")
+	endif()
 
-file(GLOB SOURCES "./src/*.cpp")
-file(GLOB CU_SOURCE "./src/*.cu")
+	if(NOT TENSORRT_LIB_DIR)
+		find_library(NVINFER_LIBRARY NAMES nvinfer nvinfer_11 PATHS "${CMAKE_BINARY_DIR}" "${CONDA_PREFIX}/lib/python3.11/site-packages/tensorrt_libs")
+		if(NOT NVINFER_LIBRARY)
+			file(GLOB NVINFER_LIBRARY VERSIONED_LIBS "${CONDA_PREFIX}/lib/python3.11/site-packages/tensorrt_libs/libnvinfer.so.*")
+			list(SORT NVINFER_LIBRARY COMPARE NATURAL ORDER DESCENDING)
+			list(GET NVINFER_LIBRARY 0 NVINFER_LIBRARY)
+		endif()
+		find_library(NVINFER_PLUGIN_LIBRARY NAMES nvinfer_plugin nvinfer_plugin_11 PATHS "${CMAKE_BINARY_DIR}" "${CONDA_PREFIX}/lib/python3.11/site-packages/tensorrt_libs")
+		if(NOT NVINFER_PLUGIN_LIBRARY)
+			file(GLOB NVINFER_PLUGIN_LIBRARY VERSIONED_PLUGIN_LIBS "${CONDA_PREFIX}/lib/python3.11/site-packages/tensorrt_libs/libnvinfer_plugin.so.*")
+			list(SORT NVINFER_PLUGIN_LIBRARY COMPARE NATURAL ORDER DESCENDING)
+			list(GET NVINFER_PLUGIN_LIBRARY 0 NVINFER_PLUGIN_LIBRARY)
+		endif()
+	else()
+		find_library(NVINFER_LIBRARY NAMES nvinfer nvinfer_11 PATHS "${TENSORRT_LIB_DIR}")
+		if(NOT NVINFER_LIBRARY)
+			file(GLOB NVINFER_LIBRARY VERSIONED_LIBS "${TENSORRT_LIB_DIR}/libnvinfer.so.*")
+			list(SORT NVINFER_LIBRARY COMPARE NATURAL ORDER DESCENDING)
+			list(GET NVINFER_LIBRARY 0 NVINFER_LIBRARY)
+		endif()
+		find_library(NVINFER_PLUGIN_LIBRARY NAMES nvinfer_plugin nvinfer_plugin_11 PATHS "${TENSORRT_LIB_DIR}")
+		if(NOT NVINFER_PLUGIN_LIBRARY)
+			file(GLOB NVINFER_PLUGIN_LIBRARY VERSIONED_PLUGIN_LIBS "${TENSORRT_LIB_DIR}/libnvinfer_plugin.so.*")
+			list(SORT NVINFER_PLUGIN_LIBRARY COMPARE NATURAL ORDER DESCENDING)
+			list(GET NVINFER_PLUGIN_LIBRARY 0 NVINFER_PLUGIN_LIBRARY)
+		endif()
+	endif()
 
-message(STATUS "CUDAToolkit_INCLUDE_DIRS: ${CUDAToolkit_INCLUDE_DIRS}")
+	if(NOT EXISTS "${NVINFER_LIBRARY}")
+		message(FATAL_ERROR "TensorRT runtime library not found. Set TENSORRT_LIB_DIR to the tensorrt_libs package directory.")
+	endif()
 
-add_library(${PROJECT_NAME} SHARED ${SOURCES} ${CU_SOURCE})
+	if(NOT EXISTS "${NVINFER_PLUGIN_LIBRARY}")
+		message(FATAL_ERROR "TensorRT plugin runtime library not found. Set TENSORRT_LIB_DIR to the tensorrt_libs package directory.")
+	endif()
 
-target_include_directories(${PROJECT_NAME} PRIVATE "./src" ${CUDAToolkit_INCLUDE_DIRS} ${TENSORRT_INCLUDE_DIR})
-target_link_libraries(${PROJECT_NAME} PRIVATE ${NVINFER_LIBRARY})
+	file(GLOB PLUGIN_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cu")
 
-install(TARGETS ${PROJECT_NAME} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+	add_library(${PROJECT_NAME} SHARED ${PLUGIN_SOURCES})
+	target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" ${CUDAToolkit_INCLUDE_DIRS} ${TENSORRT_INCLUDE_DIR})
+	target_link_libraries(${PROJECT_NAME} PRIVATE ${NVINFER_LIBRARY} CUDA::cudart)
+	install(TARGETS ${PROJECT_NAME} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+
+if(BUILD_UNIT_TESTS OR BUILD_INTEGRATION_TESTS OR BUILD_DEPLOYMENT_TESTS)
+	add_subdirectory(tests)
+endif()
 

@@ -1,0 +1,5 @@
+# Deterministic unit-test golden values for boundary cases
+nearest_border_center=0.0
+nearest_border_corner=111.0
+nearest_reflection_outside=111.0
+bilinear_center=55.5

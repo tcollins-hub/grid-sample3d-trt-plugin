@@ -1,0 +1,29 @@
+Start testing: Aug 27 14:47 CEST
+----------------------------------------------------------
+2/4 Testing: integration.python.grid_sample3d_plugin
+2/4 Test: integration.python.grid_sample3d_plugin
+Command: "/home/tcollins/miniforge3/envs/TransMorph/bin/python3" "-m" "pytest" "-q" "/home/tcollins/repos/grid-sample3d-trt-plugin/tests/integration/python/test_grid_sample3d_plugin.py"
+Directory: /home/tcollins/repos/grid-sample3d-trt-plugin/build-trt
+"integration.python.grid_sample3d_plugin" start time: Aug 27 14:47 CEST
+Output:
+----------------------------------------------------------
+..                                                                       [100%]
+=============================== warnings summary ===============================
+../../../miniforge3/envs/TransMorph/lib/python3.11/site-packages/torch/cuda/__init__.py:63
+  /home/tcollins/miniforge3/envs/TransMorph/lib/python3.11/site-packages/torch/cuda/__init__.py:63: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+    import pynvml  # type: ignore[import]
+
+<frozen importlib._bootstrap_external>:1241
+  <frozen importlib._bootstrap_external>:1241: FutureWarning: The cuda.cudart module is deprecated and will be removed in a future release, please switch to use the cuda.bindings.runtime module instead.
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+2 passed, 2 warnings in 1.90s
+<end of output>
+Test time =   3.43 sec
+----------------------------------------------------------
+Test Passed.
+"integration.python.grid_sample3d_plugin" end time: Aug 27 14:47 CEST
+"integration.python.grid_sample3d_plugin" time elapsed: 00:00:03
+----------------------------------------------------------
+
+End testing: Aug 27 14:47 CEST

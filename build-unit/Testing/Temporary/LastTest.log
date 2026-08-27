@@ -1,0 +1,35 @@
+Start testing: Aug 27 14:49 CEST
+----------------------------------------------------------
+1/2 Testing: unit.grid_sample3d.kernel
+1/2 Test: unit.grid_sample3d.kernel
+Command: "/home/tcollins/repos/grid-sample3d-trt-plugin/build-unit/tests/unit/cpp/test_grid_sample3d_kernel"
+Directory: /home/tcollins/repos/grid-sample3d-trt-plugin/build-unit/tests/unit/cpp
+"unit.grid_sample3d.kernel" start time: Aug 27 14:49 CEST
+Output:
+----------------------------------------------------------
+test_grid_sample3d_kernel passed
+<end of output>
+Test time =   0.16 sec
+----------------------------------------------------------
+Test Passed.
+"unit.grid_sample3d.kernel" end time: Aug 27 14:49 CEST
+"unit.grid_sample3d.kernel" time elapsed: 00:00:00
+----------------------------------------------------------
+
+2/2 Testing: unit.grid_sample3d.boundary
+2/2 Test: unit.grid_sample3d.boundary
+Command: "/home/tcollins/repos/grid-sample3d-trt-plugin/build-unit/tests/unit/cpp/test_grid_sample3d_boundary"
+Directory: /home/tcollins/repos/grid-sample3d-trt-plugin/build-unit/tests/unit/cpp
+"unit.grid_sample3d.boundary" start time: Aug 27 14:49 CEST
+Output:
+----------------------------------------------------------
+test_grid_sample3d_boundary passed
+<end of output>
+Test time =   0.17 sec
+----------------------------------------------------------
+Test Passed.
+"unit.grid_sample3d.boundary" end time: Aug 27 14:49 CEST
+"unit.grid_sample3d.boundary" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Aug 27 14:49 CEST

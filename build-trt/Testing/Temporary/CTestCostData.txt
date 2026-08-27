@@ -1,0 +1,5 @@
+integration.trt.grid_sample3d_plugin 3 0.189278
+deployment.cpp.load_plugin 3 0.0174604
+integration.python.grid_sample3d_plugin 3 1.14446
+deployment.python.load_plugin 5 0.52681
+---
