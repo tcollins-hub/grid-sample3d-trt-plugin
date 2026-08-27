@@ -16,25 +16,29 @@ jobs:
     # variables > Actions > Variables), matching the -DTENSORRT_INCLUDE_DIR /
     # -DTENSORRT_LIB_DIR paths you use locally:
     #   TENSORRT_INCLUDE_DIR, TENSORRT_LIB_DIR
-    # Adjust the `runs-on` labels and conda env name below to match how the
-    # self-hosted runner is registered/configured.
+    # Adjust the `runs-on` labels and TRANSMORPH_ENV_BIN path below to match
+    # how the self-hosted runner is registered/configured.
     runs-on: [self-hosted, cuda, tensorrt]
+    env:
+      # The runner service's PATH has no conda on it (it doesn't source
+      # ~/.bashrc), so `conda activate` fails there even though it works in
+      # an interactive shell. Prepending the env's bin dir directly is
+      # enough to get cmake/nvcc visible without needing conda itself.
+      TRANSMORPH_ENV_BIN: /home/tcollins/miniforge3/envs/TransMorph/bin
 
     steps:
       - uses: actions/checkout@v4
 
       - name: Configure
         run: |
-          source "$(conda info --base)/etc/profile.d/conda.sh"
-          conda activate TransMorph
+          export PATH="${TRANSMORPH_ENV_BIN}:${PATH}"
           cmake -B build -S . \
             -DTENSORRT_INCLUDE_DIR="${{ vars.TENSORRT_INCLUDE_DIR }}" \
             -DTENSORRT_LIB_DIR="${{ vars.TENSORRT_LIB_DIR }}"
 
       - name: Build
         run: |
-          source "$(conda info --base)/etc/profile.d/conda.sh"
-          conda activate TransMorph
+          export PATH="${TRANSMORPH_ENV_BIN}:${PATH}"
           cmake --build build -j"$(nproc)"
 
       - name: Test
