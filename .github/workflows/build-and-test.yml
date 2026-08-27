@@ -1,0 +1,42 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    # Requires a self-hosted runner with the CUDA toolkit + TensorRT SDK
+    # headers/libs already available (see /memories/repo/cmake-build.md /
+    # README.md for the exact local setup this mirrors). GitHub-hosted
+    # runners have no GPU and no TensorRT install, so this can't run there.
+    #
+    # Set these as repo/org "Actions variables" (Settings > Secrets and
+    # variables > Actions > Variables), matching the -DTENSORRT_INCLUDE_DIR /
+    # -DTENSORRT_LIB_DIR paths you use locally:
+    #   TENSORRT_INCLUDE_DIR, TENSORRT_LIB_DIR
+    # Adjust the `runs-on` labels and conda env name below to match how the
+    # self-hosted runner is registered/configured.
+    runs-on: [self-hosted, cuda, tensorrt]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: |
+          source "$(conda info --base)/etc/profile.d/conda.sh"
+          conda activate TransMorph
+          cmake -B build -S . \
+            -DTENSORRT_INCLUDE_DIR="${{ vars.TENSORRT_INCLUDE_DIR }}" \
+            -DTENSORRT_LIB_DIR="${{ vars.TENSORRT_LIB_DIR }}"
+
+      - name: Build
+        run: |
+          source "$(conda info --base)/etc/profile.d/conda.sh"
+          conda activate TransMorph
+          cmake --build build -j"$(nproc)"
+
+      - name: Test
+        run: cd build && ctest --output-on-failure
+
