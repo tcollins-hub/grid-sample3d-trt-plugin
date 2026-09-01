@@ -46,6 +46,19 @@ ctest --test-dir build-trt --output-on-failure -R '^integration\.(trt|python)\.g
 
 The Python tests load the built shared library from `build-trt/libgrid_sample_3d_plugin.so` and verify the plugin against `torch.nn.functional.grid_sample` for the supported matrix.
 
+## Tensor precision
+
+The plugin supports both TensorRT `FLOAT` and `HALF` formats. The image input,
+grid input, and output must use the same format. A newly created plugin defaults
+to `HALF`, preserving the low-memory inference behavior used by existing
+consumers; TensorRT selects `FLOAT` when the network tensors are explicitly
+`FLOAT`. Execution dispatch uses the datatype from the current TensorRT
+execution descriptors, so a dynamic-shape profile cannot leave `enqueue` using
+a stale datatype from an earlier configuration.
+
+The TensorRT integration test checks both supported precisions, output type
+propagation, and rejection of mixed image/grid formats.
+
 ## Notes
 
 - The build defaults to the current machine's CUDA architecture when `CMAKE_CUDA_ARCHITECTURES` is unset.

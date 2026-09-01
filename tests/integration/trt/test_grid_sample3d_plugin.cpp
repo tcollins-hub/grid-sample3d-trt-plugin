@@ -107,6 +107,30 @@ std::unique_ptr<IPluginV2, void (*)(IPluginV2*)> make_plugin(IPluginCreator* cre
     return {plugin, destroy_plugin};
 }
 
+void validate_precision_contract(GridSample3DPlugin* plugin) {
+    PluginTensorDesc in_out[3]{};
+    for (DataType data_type : {DataType::kFLOAT, DataType::kHALF}) {
+        for (auto& desc : in_out) {
+            desc.format = TensorFormat::kLINEAR;
+            desc.type = data_type;
+        }
+
+        require(plugin->supportsFormatCombination(0, in_out, 2, 1), "valid precision rejected at input");
+        require(plugin->supportsFormatCombination(1, in_out, 2, 1), "valid precision rejected at grid");
+        require(plugin->supportsFormatCombination(2, in_out, 2, 1), "valid precision rejected at output");
+
+        DataType input_types[] = {data_type, data_type};
+        require(plugin->getOutputDataType(0, input_types, 2) == data_type,
+                "output precision does not follow input precision");
+    }
+
+    in_out[0].type = DataType::kFLOAT;
+    in_out[1].type = DataType::kHALF;
+    in_out[2].type = DataType::kFLOAT;
+    require(!plugin->supportsFormatCombination(1, in_out, 2, 1),
+            "mixed input and grid precision was accepted");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -127,18 +151,7 @@ int main(int argc, char** argv) {
         auto* typed_plugin = dynamic_cast<GridSample3DPlugin*>(plugin.get());
         require(typed_plugin != nullptr, "plugin type cast failed");
 
-        DataType input_types[] = {DataType::kFLOAT, DataType::kFLOAT};
-        require(typed_plugin->getOutputDataType(0, input_types, 2) == DataType::kFLOAT, "output type mismatch");
-
-        PluginTensorDesc in_out[3]{};
-        in_out[0].type = DataType::kFLOAT;
-        in_out[1].type = DataType::kFLOAT;
-        in_out[2].type = DataType::kFLOAT;
-        in_out[0].format = TensorFormat::kLINEAR;
-        in_out[1].format = TensorFormat::kLINEAR;
-        in_out[2].format = TensorFormat::kLINEAR;
-        require(typed_plugin->supportsFormatCombination(0, in_out, 2, 1), "supportsFormatCombination rejected valid input");
-        require(typed_plugin->supportsFormatCombination(2, in_out, 2, 1), "supportsFormatCombination rejected valid output");
+        validate_precision_contract(typed_plugin);
 
         validate_output_dimensions(creator, logger);
 
