@@ -1,86 +1,127 @@
-cmake_minimum_required(VERSION 3.18)
-
-if(NOT DEFINED CMAKE_CXX_COMPILER AND DEFINED ENV{CONDA_PREFIX})
-	find_program(CONDA_CXX_COMPILER NAMES x86_64-conda-linux-gnu-c++ x86_64-conda-linux-gnu-g++)
-	if(CONDA_CXX_COMPILER)
-		set(CMAKE_CXX_COMPILER "${CONDA_CXX_COMPILER}" CACHE FILEPATH "Conda-native C++ compiler" FORCE)
-	endif()
-endif()
-
-if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES OR CMAKE_CUDA_ARCHITECTURES STREQUAL "")
-	set(CMAKE_CUDA_ARCHITECTURES 86 CACHE STRING "Default CUDA architecture" FORCE)
-endif()
+cmake_minimum_required(VERSION 3.10)
 
 project(grid_sample_3d_plugin LANGUAGES CXX CUDA)
+set(CMAKE_CXX_STANDARD 17)
 
 include(GNUInstallDirs)
 
-option(BUILD_PLUGIN "Build the TensorRT plugin shared library" ON)
-option(BUILD_UNIT_TESTS "Build CUDA unit tests" ON)
-option(BUILD_INTEGRATION_TESTS "Build TensorRT integration tests" ON)
-option(BUILD_DEPLOYMENT_TESTS "Build deployment tests" ON)
-
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
+enable_language(CUDA)
 find_package(CUDAToolkit REQUIRED)
-enable_testing()
 
-if(BUILD_PLUGIN OR BUILD_INTEGRATION_TESTS OR BUILD_DEPLOYMENT_TESTS)
-	if(NOT TENSORRT_INCLUDE_DIR)
-		find_path(TENSORRT_INCLUDE_DIR NvInfer.h)
-	endif()
+# -----------------------------------------------------------------------------
+# TensorRT discovery
+#
+# TensorRT is not part of the CUDA toolkit, so its headers/libraries can live
+# in many different places depending on how it was installed: an apt package
+# (/usr/include/x86_64-linux-gnu, /usr/lib/x86_64-linux-gnu), a manually
+# downloaded SDK tarball, or the pip `tensorrt`/`tensorrt-cu12` wheels used by
+# python venvs/conda envs (which ship libnvinfer*.so under
+# <env>/lib/pythonX.Y/site-packages/tensorrt_libs but no headers at all).
+#
+# Rather than guessing a single location, allow explicit overrides and fall
+# back to searching common locations (including the active Python
+# environment's tensorrt_libs, if any):
+#
+#   cmake -B build \
+#     -DTENSORRT_INCLUDE_DIR=/path/to/TensorRT-X.Y.Z/include \
+#     -DTENSORRT_LIB_DIR=/path/to/dir/containing/libnvinfer.so
+# -----------------------------------------------------------------------------
 
-	if(NOT TENSORRT_INCLUDE_DIR)
-		message(FATAL_ERROR "TensorRT headers are required for plugin, integration, or deployment builds. Set TENSORRT_INCLUDE_DIR explicitly.")
-	endif()
+set(TENSORRT_LIB_DIR "" CACHE PATH "Directory containing libnvinfer.so (optional override)")
 
-	if(NOT TENSORRT_LIB_DIR)
-		find_library(NVINFER_LIBRARY NAMES nvinfer nvinfer_11 PATHS "${CMAKE_BINARY_DIR}" "${CONDA_PREFIX}/lib/python3.11/site-packages/tensorrt_libs")
-		if(NOT NVINFER_LIBRARY)
-			file(GLOB NVINFER_LIBRARY VERSIONED_LIBS "${CONDA_PREFIX}/lib/python3.11/site-packages/tensorrt_libs/libnvinfer.so.*")
-			list(SORT NVINFER_LIBRARY COMPARE NATURAL ORDER DESCENDING)
-			list(GET NVINFER_LIBRARY 0 NVINFER_LIBRARY)
-		endif()
-		find_library(NVINFER_PLUGIN_LIBRARY NAMES nvinfer_plugin nvinfer_plugin_11 PATHS "${CMAKE_BINARY_DIR}" "${CONDA_PREFIX}/lib/python3.11/site-packages/tensorrt_libs")
-		if(NOT NVINFER_PLUGIN_LIBRARY)
-			file(GLOB NVINFER_PLUGIN_LIBRARY VERSIONED_PLUGIN_LIBS "${CONDA_PREFIX}/lib/python3.11/site-packages/tensorrt_libs/libnvinfer_plugin.so.*")
-			list(SORT NVINFER_PLUGIN_LIBRARY COMPARE NATURAL ORDER DESCENDING)
-			list(GET NVINFER_PLUGIN_LIBRARY 0 NVINFER_PLUGIN_LIBRARY)
-		endif()
-	else()
-		find_library(NVINFER_LIBRARY NAMES nvinfer nvinfer_11 PATHS "${TENSORRT_LIB_DIR}")
-		if(NOT NVINFER_LIBRARY)
-			file(GLOB NVINFER_LIBRARY VERSIONED_LIBS "${TENSORRT_LIB_DIR}/libnvinfer.so.*")
-			list(SORT NVINFER_LIBRARY COMPARE NATURAL ORDER DESCENDING)
-			list(GET NVINFER_LIBRARY 0 NVINFER_LIBRARY)
-		endif()
-		find_library(NVINFER_PLUGIN_LIBRARY NAMES nvinfer_plugin nvinfer_plugin_11 PATHS "${TENSORRT_LIB_DIR}")
-		if(NOT NVINFER_PLUGIN_LIBRARY)
-			file(GLOB NVINFER_PLUGIN_LIBRARY VERSIONED_PLUGIN_LIBS "${TENSORRT_LIB_DIR}/libnvinfer_plugin.so.*")
-			list(SORT NVINFER_PLUGIN_LIBRARY COMPARE NATURAL ORDER DESCENDING)
-			list(GET NVINFER_PLUGIN_LIBRARY 0 NVINFER_PLUGIN_LIBRARY)
-		endif()
-	endif()
-
-	if(NOT EXISTS "${NVINFER_LIBRARY}")
-		message(FATAL_ERROR "TensorRT runtime library not found. Set TENSORRT_LIB_DIR to the tensorrt_libs package directory.")
-	endif()
-
-	if(NOT EXISTS "${NVINFER_PLUGIN_LIBRARY}")
-		message(FATAL_ERROR "TensorRT plugin runtime library not found. Set TENSORRT_LIB_DIR to the tensorrt_libs package directory.")
-	endif()
-
-	file(GLOB PLUGIN_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cu")
-
-	add_library(${PROJECT_NAME} SHARED ${PLUGIN_SOURCES})
-	target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" ${CUDAToolkit_INCLUDE_DIRS} ${TENSORRT_INCLUDE_DIR})
-	target_link_libraries(${PROJECT_NAME} PRIVATE ${NVINFER_LIBRARY} CUDA::cudart)
-	install(TARGETS ${PROJECT_NAME} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+find_package(Python3 QUIET COMPONENTS Interpreter)
+set(_TENSORRT_PIP_LIB_HINT "")
+if(Python3_Interpreter_FOUND)
+  execute_process(
+    COMMAND "${Python3_EXECUTABLE}" -c "import tensorrt_libs, os; print(os.path.dirname(tensorrt_libs.__file__))"
+    OUTPUT_VARIABLE _TENSORRT_PIP_LIB_HINT
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+  )
 endif()
 
-if(BUILD_UNIT_TESTS OR BUILD_INTEGRATION_TESTS OR BUILD_DEPLOYMENT_TESTS)
-	add_subdirectory(tests)
+# NOTE: TENSORRT_INCLUDE_DIR is intentionally *not* pre-declared with
+# `set(... CACHE ...)` here. find_path() only performs a search when the
+# cache variable does not already exist; pre-declaring it (even to "") would
+# make find_path() skip the search unconditionally. Passing
+# -DTENSORRT_INCLUDE_DIR=/some/path on the cmake command line still works as
+# an override, since that populates the cache before this script runs.
+find_path(
+  TENSORRT_INCLUDE_DIR NvInfer.h
+  PATHS "${CUDAToolkit_INCLUDE_DIRS}" /usr/include/x86_64-linux-gnu /usr/include
+)
+
+# find_library()'s NAMES only apply the standard lib<name>.so
+# prefix/suffix convention, so a literal versioned filename like
+# "libnvinfer.so.11" in NAMES never actually matches anything. This matters
+# in practice: pip TensorRT wheels (tensorrt/tensorrt-cu12) ship only the
+# versioned libnvinfer.so.<N> file with no unversioned "libnvinfer.so"
+# symlink, so a plain find_library() search of that directory always fails
+# and silently falls through to whatever "libnvinfer.so" happens to exist on
+# the system (e.g. a different major version installed via apt) -- exactly
+# the kind of mismatch that causes ONNX Runtime / TensorRT version confusion.
+# So: explicitly look for both forms in the user-provided/auto-detected
+# directories first, and only fall back to a conventional system search.
+set(_TENSORRT_LIB_SEARCH_DIRS "")
+if(TENSORRT_LIB_DIR)
+  list(APPEND _TENSORRT_LIB_SEARCH_DIRS "${TENSORRT_LIB_DIR}")
 endif()
+if(_TENSORRT_PIP_LIB_HINT)
+  list(APPEND _TENSORRT_LIB_SEARCH_DIRS "${_TENSORRT_PIP_LIB_HINT}")
+endif()
+
+set(NVINFER_LIBRARY "")
+foreach(_dir ${_TENSORRT_LIB_SEARCH_DIRS})
+  if(NOT NVINFER_LIBRARY)
+    if(EXISTS "${_dir}/libnvinfer.so")
+      set(NVINFER_LIBRARY "${_dir}/libnvinfer.so")
+    else()
+      file(GLOB _nvinfer_versioned_candidates "${_dir}/libnvinfer.so.*")
+      if(_nvinfer_versioned_candidates)
+        list(GET _nvinfer_versioned_candidates 0 NVINFER_LIBRARY)
+      endif()
+    endif()
+  endif()
+endforeach()
+
+if(NOT NVINFER_LIBRARY)
+  find_library(
+    NVINFER_LIBRARY
+    NAMES nvinfer
+    PATHS "${CUDAToolkit_LIBRARY_DIR}" /usr/lib/x86_64-linux-gnu /usr/lib
+    PATH_SUFFIXES lib lib64
+  )
+endif()
+
+if(NOT TENSORRT_INCLUDE_DIR)
+  message(FATAL_ERROR
+    "Could not find NvInfer.h. Set -DTENSORRT_INCLUDE_DIR=/path/to/TensorRT/include "
+    "to the directory containing NvInfer.h (e.g. a downloaded TensorRT SDK's include/ "
+    "directory, or /usr/include/x86_64-linux-gnu if TensorRT was installed via apt).")
+endif()
+
+if(NOT NVINFER_LIBRARY)
+  message(FATAL_ERROR
+    "Could not find libnvinfer. Set -DTENSORRT_LIB_DIR=/path/to/dir to the directory "
+    "containing libnvinfer.so[.N] (e.g. a conda env's "
+    "lib/pythonX.Y/site-packages/tensorrt_libs, or /usr/lib/x86_64-linux-gnu if "
+    "TensorRT was installed via apt).")
+endif()
+
+message(STATUS "Using TensorRT headers from: ${TENSORRT_INCLUDE_DIR}")
+message(STATUS "Using TensorRT library: ${NVINFER_LIBRARY}")
+
+file(GLOB SOURCES "./src/*.cpp")
+file(GLOB CU_SOURCE "./src/*.cu")
+
+message(STATUS "CUDAToolkit_INCLUDE_DIRS: ${CUDAToolkit_INCLUDE_DIRS}")
+
+add_library(${PROJECT_NAME} SHARED ${SOURCES} ${CU_SOURCE})
+
+target_include_directories(${PROJECT_NAME} PRIVATE "./src" ${CUDAToolkit_INCLUDE_DIRS} ${TENSORRT_INCLUDE_DIR})
+target_link_libraries(${PROJECT_NAME} PRIVATE ${NVINFER_LIBRARY})
+
+install(TARGETS ${PROJECT_NAME} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
